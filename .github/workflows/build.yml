@@ -10,8 +10,14 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: 📥 استنسخ المشروع
+      - name: 📥 استنساخ المشروع
         uses: actions/checkout@v4
+
+      - name: ☕ إعداد JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
       - name: 🟢 إعداد Node.js
         uses: actions/setup-node@v4
