@@ -20,6 +20,7 @@ import Svg, {
   RadialGradient,
   Stop,
 } from 'react-native-svg';
+import type { AppModalButton } from '../../components/CustomModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
@@ -988,7 +989,6 @@ const BannerCard = memo(function BannerCard({
       }}
     >
       {/* محاكاة مصغّرة لرأس البروفايل: شريط التدرج مع صورة دائرية متراكبة عليه */}
-      {/* محاكاة مصغّرة لرأس البروفايل: شريط التدرج مع صورة دائرية متراكبة عليه */}
       <View className="relative h-24 rounded-2xl overflow-hidden">
         <LinearGradient
           colors={item.bannerGradient}
@@ -1092,80 +1092,98 @@ export default function StoreScreen() {
     [selectRingStyle]
   );
 
-  const handleBuyTheme = useCallback(
-    (item: AppTheme, price: number) => {
+  const buildConfirmButtons = useCallback(
+    (onConfirm: () => void): AppModalButton[] => [
+      { text: t('store.confirm'), variant: 'primary', onPress: onConfirm },
+      { text: t('common.cancel'), variant: 'secondary' },
+    ],
+    [t]
+  );
+
+  // فحص الرصيد + نافذة تأكيد + تنفيذ الشراء + نافذة نجاح
+  const confirmPurchase = useCallback(
+    (
+      nameKey: string,
+      price: number,
+      doPurchase: () => boolean,
+      successMsg: string,
+      confirmMsgKey: string = 'store.confirmPurchaseMsg'
+    ) => {
       if (totalCoins < price) {
         showCustomModal({
           title: t('store.insufficient'),
           message: t('store.insufficientMsg'),
+          buttons: [{ text: t('common.ok') }],
         });
         return;
       }
-      if (purchaseTheme(item.id, price)) {
-        showCustomModal({
-          title: t('store.purchased'),
-          message: t('store.purchasedThemeMsg'),
-        });
-      }
+
+      showCustomModal({
+        title: t('store.confirmPurchaseTitle'),
+        message: t(confirmMsgKey, {
+          name: t(nameKey),
+          price: formatNumber(price),
+        }),
+        buttons: buildConfirmButtons(() => {
+          if (doPurchase()) {
+            // تأخير بسيط حتى تُغلق نافذة التأكيد قبل فتح نافذة النجاح
+            setTimeout(() => {
+              showCustomModal({
+                title: t('store.purchased'),
+                message: successMsg,
+                buttons: [{ text: t('common.ok') }],
+              });
+            }, 0);
+          }
+        }),
+      });
     },
-    [totalCoins, purchaseTheme, t]
+    [totalCoins, buildConfirmButtons, t]
+  );
+
+  const handleBuyTheme = useCallback(
+    (item: AppTheme, price: number) =>
+      confirmPurchase(
+        item.nameKey,
+        price,
+        () => purchaseTheme(item.id, price),
+        t('store.purchasedThemeMsg')
+      ),
+    [confirmPurchase, purchaseTheme, t]
   );
 
   const handleBuyBanner = useCallback(
-    (item: ProfileBanner, price: number) => {
-      if (totalCoins < price) {
-        showCustomModal({
-          title: t('store.insufficient'),
-          message: t('store.insufficientMsg'),
-        });
-        return;
-      }
-      if (purchaseProfileBanner(item.id, price)) {
-        showCustomModal({
-          title: t('store.purchased'),
-          message: t('store.purchasedBannerMsg'),
-        });
-      }
-    },
-    [totalCoins, purchaseProfileBanner, t]
+    (item: ProfileBanner, price: number) =>
+      confirmPurchase(
+        item.nameKey,
+        price,
+        () => purchaseProfileBanner(item.id, price),
+        t('store.purchasedBannerMsg')
+      ),
+    [confirmPurchase, purchaseProfileBanner, t]
   );
 
   const handleBuyRingStyle = useCallback(
-    (item: RingStyle, price: number) => {
-      if (totalCoins < price) {
-        showCustomModal({
-          title: t('store.insufficient'),
-          message: t('store.insufficientMsg'),
-        });
-        return;
-      }
-      if (purchaseRingStyle(item.id, price)) {
-        showCustomModal({
-          title: t('store.purchased'),
-          message: t('store.purchasedRingMsg'),
-        });
-      }
-    },
-    [totalCoins, purchaseRingStyle, t]
+    (item: RingStyle, price: number) =>
+      confirmPurchase(
+        item.nameKey,
+        price,
+        () => purchaseRingStyle(item.id, price),
+        t('store.purchasedRingMsg')
+      ),
+    [confirmPurchase, purchaseRingStyle, t]
   );
 
   const handleActivateOffer = useCallback(
-    (offer: Offer) => {
-      if (totalCoins < offer.price) {
-        showCustomModal({
-          title: t('store.insufficient'),
-          message: t('store.insufficientMsg'),
-        });
-        return;
-      }
-      if (applyEffect(offer)) {
-        showCustomModal({
-          title: t('offers.activated'),
-          message: t('offers.activatedMsg'),
-        });
-      }
-    },
-    [totalCoins, applyEffect, t]
+    (offer: Offer) =>
+      confirmPurchase(
+        offer.nameKey,
+        offer.price,
+        () => applyEffect(offer),
+        t('offers.activatedMsg'),
+        'offers.confirmActivateMsg'
+      ),
+    [confirmPurchase, applyEffect, t]
   );
 
   const handleClaimDailyFree = useCallback(() => {

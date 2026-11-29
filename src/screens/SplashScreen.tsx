@@ -11,12 +11,39 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
+import { File } from 'expo-file-system';
 
 import { useTheme } from '../context/ThemeContext';
 import AppText from '../components/AppText';
+import { useAppStore } from '../../store/useAppStore';
 
 const SPLASH_DURATION = 2500;
 const LOGO_SIZE = 124;
+
+/**
+ * ينظّف URI صورة البروفايل إذا كان الملف المحفوظ لم يعد موجوداً على الجهاز
+ * (مثلاً بعد تحديث التطبيق أو مسح المستخدم لبيانات قديمة في الكاش).
+ * لا يرمي أي خطأ — أي فشل يُعامل كـ "ملف مفقود" لضمان نظافة الحالة.
+ */
+const cleanupStaleAvatar = () => {
+  const savedImage = useAppStore.getState().user.image;
+  if (!savedImage) return;
+
+  // إزالة query string (?v=timestamp) للوصول لمسار الملف الفعلي
+  const cleanUri = savedImage.split('?')[0];
+
+  let isMissing = false;
+  try {
+    isMissing = !new File(cleanUri).exists;
+  } catch {
+    // مسار غير صالح (مثلاً URI قديم غريب) — يُعتبر مفقوداً
+    isMissing = true;
+  }
+
+  if (isMissing) {
+    useAppStore.getState().updateUser({ image: undefined });
+  }
+};
 
 export default function SplashScreenRoute() {
   const router = useRouter();
@@ -31,6 +58,9 @@ export default function SplashScreenRoute() {
   const glowOpacity = useSharedValue(0.12);
 
   useEffect(() => {
+    // تنظيف فوري عند إقلاع التطبيق — قبل أي شيء آخر
+    cleanupStaleAvatar();
+
     logoOpacity.value = withSpring(1, {
       damping: 16,
       stiffness: 120,
@@ -75,7 +105,7 @@ export default function SplashScreenRoute() {
 
   const glowAnimatedStyle = useAnimatedStyle(() => ({
     opacity: glowOpacity.value,
-    transform: [{ scale: glowScale.value }],  
+    transform: [{ scale: glowScale.value }],
   }));
 
   return (

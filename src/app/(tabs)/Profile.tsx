@@ -13,6 +13,7 @@ import BottomSheet, {
   BottomSheetView,
   type BottomSheetBackdropProps,
 } from '@gorhom/bottom-sheet';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter, Href } from 'expo-router';
 import {
@@ -74,7 +75,7 @@ const Profile = () => {
   const textAlignment = i18n.dir() === 'rtl' ? 'text-right' : 'text-left';
   const isArabic = i18n.resolvedLanguage === 'ar';
   const languageSheetRef = useRef<BottomSheet>(null);
-  // جلب البيانات والحالات مباشرة من المتجر
+
   const {
     user,
     updateUser,
@@ -86,11 +87,10 @@ const Profile = () => {
     setNotificationsEnabled,
   } = useAppStore();
 
-  // كل الألوان والاسم الظاهر من السياق الذرّي: لون التمييز + الأسطح + المظهر النشط
   const { isDarkMode, accent, bg, card, border, text, subText, theme } =
     useTheme();
   const isDark = isDarkMode;
-  // خلفية البروفايل النشطة من المتجر (تُطبَّق فوراً دون إعادة تشغيل)
+
   const currentProfileBannerId = useAppStore((s) => s.currentProfileBannerId);
   const banner =
     profileBanners.find((b) => b.id === currentProfileBannerId) ??
@@ -125,7 +125,6 @@ const Profile = () => {
 
   const formatNumber = (n: number) => n.toLocaleString('en-US');
 
-  // صياغة مضغوطة للأعداد الكبيرة مثل 5.5k أو 1.2M
   const formatCompact = (n: number) => {
     if (n >= 1000000) {
       return `${(n / 1000000).toFixed(1).replace(/\.0$/, '')}M`;
@@ -140,40 +139,68 @@ const Profile = () => {
   const currentLevel = getUserLevel(totalSteps);
   const LevelIcon = levelIcons[currentLevel.level];
   const storeTheme = appThemes.find((item) => item.id === theme.id);
-  const themeName = theme.kind === 'store' && storeTheme
-    ? t(storeTheme.nameKey)
-    : t(`profile.colors.${theme.id}`);
+  const themeName =
+    theme.kind === 'store' && storeTheme
+      ? t(storeTheme.nameKey)
+      : t(`profile.colors.${theme.id}`);
 
-  // مرجع الـ Bottom Sheet والحقل النشط
   const bottomSheetRef = useRef<BottomSheet>(null);
   const [activeField, setActiveField] = useState<FieldType>(null);
+  const [failedImageUri, setFailedImageUri] = useState<string | null>(null);
 
-  // دالة اختيار الصورة
+  const canShowUserImage = Boolean(user.image && failedImageUri !== user.image);
+
+  // نسخ الصورة المختارة إلى مجلد دائم داخل التطبيق حتى لا تختفي بعد تنظيف الكاش
   const handlePickImage = async () => {
-    const permissionResult =
-      await ImagePicker.requestMediaLibraryPermissionsAsync();
+  const permissionResult =
+    await ImagePicker.requestMediaLibraryPermissionsAsync();
 
-    if (!permissionResult.granted) {
-      showCustomModal({
-        title: t('profile.requiredPermission'),
-        message: t('profile.photoPermissionMessage'),
-      });
-      return;
-    }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.8,
+  if (!permissionResult.granted) {
+    showCustomModal({
+      title: t('profile.requiredPermission'),
+      message: t('profile.photoPermissionMessage'),
     });
+    return;
+  }
 
-    if (!result.canceled && result.assets[0].uri) {
-      updateUser({ image: result.assets[0].uri });
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images'],
+    allowsEditing: true,
+    aspect: [1, 1],
+    quality: 0.8,
+  });
+
+  if (!result.canceled && result.assets[0]?.uri) {
+    const tempUri = result.assets[0].uri;
+
+    try {
+      const avatarsDir = new Directory(Paths.document, 'avatars');
+      avatarsDir.create({ idempotent: true, intermediates: true });
+
+      // حذف أي نسخة سابقة بأي امتداد لتجنب تراكم الملفات
+      for (const item of avatarsDir.list()) {
+        if (item.name.startsWith('profile-avatar.')) {
+          item.delete();
+        }
+      }
+
+      const ext = tempUri.split('.').pop()?.split('?')[0] || 'jpg';
+      const destFile = new File(avatarsDir, `profile-avatar.${ext}`);
+      const sourceFile = new File(tempUri);
+      sourceFile.copy(destFile);
+
+      setFailedImageUri(null);
+      updateUser({ image: `${destFile.uri}?v=${Date.now()}` });
+    } catch (error) {
+      console.error('Failed to persist profile image:', error);
+      showCustomModal({
+        title: t('profile.photoErrorTitle'),
+        message: t('profile.photoErrorMessage'),
+      });
     }
-  };
+  }
+};
 
-  // دالة فتح الـ Bottom Sheet وتمرير نوع الحقل
   const openEditModal = (field: FieldType) => {
     setActiveField(field);
     bottomSheetRef.current?.expand();
@@ -217,7 +244,6 @@ const Profile = () => {
         {/* 1. شريط خلفية البروفايل + الصورة والاسم والمستوى */}
         <View className="items-center my-5">
           <View className="w-full">
-            {/* شريط التدرج العلوي */}
             <LinearGradient
               colors={banner.bannerGradient}
               start={{ x: 0, y: 0 }}
@@ -225,17 +251,16 @@ const Profile = () => {
               className="h-32 w-full rounded-3xl"
             />
 
-            {/* صورة البروفايل متراكبة على حافة الشريط السفلي */}
             <View className="items-center">
               <View className="relative">
-                {/* الإطار الخارجي + قص الصورة داخل الدائرة تماماً */}
                 <View className="w-24 h-24 rounded-full justify-center items-center">
                   <View className="w-full h-full rounded-full overflow-hidden justify-center items-center">
-                    {user.image ? (
+                    {canShowUserImage ? (
                       <Image
                         source={{ uri: user.image }}
                         className="w-full h-full"
                         resizeMode="cover"
+                        onError={() => setFailedImageUri(user.image ?? null)}
                       />
                     ) : (
                       <User color={accent} size={44} />
@@ -366,7 +391,6 @@ const Profile = () => {
           className="rounded-3xl border overflow-hidden mb-6"
           style={{ backgroundColor: card, borderColor: border }}
         >
-          {/* تعديل الاسم */}
           <TouchableOpacity
             onPress={() => openEditModal('name')}
             className={`${rowDirection} justify-between items-center p-4 border-b`}
@@ -394,7 +418,6 @@ const Profile = () => {
             <ChevronLeft color="#94A3B8" size={18} style={isArabic ? undefined : { transform: [{ scaleX: -1 }] }} />
           </TouchableOpacity>
 
-          {/* تعديل الجنس */}
           <TouchableOpacity
             onPress={() => openEditModal('gender')}
             className={`${rowDirection} justify-between items-center p-4 border-b`}
@@ -422,7 +445,6 @@ const Profile = () => {
             <ChevronLeft color="#94A3B8" size={18} style={isArabic ? undefined : { transform: [{ scaleX: -1 }] }} />
           </TouchableOpacity>
 
-          {/* تعديل الوزن */}
           <TouchableOpacity
             onPress={() => openEditModal('weight')}
             className={`${rowDirection} justify-between items-center p-4 border-b`}
@@ -450,7 +472,6 @@ const Profile = () => {
             <ChevronLeft color="#94A3B8" size={18} style={isArabic ? undefined : { transform: [{ scaleX: -1 }] }} />
           </TouchableOpacity>
 
-          {/* تعديل الطول */}
           <TouchableOpacity
             onPress={() => openEditModal('height')}
             className={`${rowDirection} justify-between items-center p-4 border-b`}
@@ -478,7 +499,6 @@ const Profile = () => {
             <ChevronLeft color="#94A3B8" size={18} style={isArabic ? undefined : { transform: [{ scaleX: -1 }] }} />
           </TouchableOpacity>
 
-          {/* تعديل الهدف اليومي */}
           <TouchableOpacity
             onPress={() => openEditModal('dailyGoal')}
             className={`${rowDirection} justify-between items-center p-4`}
@@ -741,7 +761,6 @@ const Profile = () => {
         </View>
       </ScrollView>
 
-      {/* الـ Bottom Sheet الديناميكي للتعديل */}
       <EditProfileModal
         ref={bottomSheetRef}
         activeField={activeField}
